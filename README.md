@@ -172,3 +172,7 @@ Offline tests: `.venv/bin/python -W ignore -m unittest tests.test_offline`
 ## Isolation
 
 Native Lab is a separate copy of the app with its own data folder; the regular app and its local containers are untouched. Projects sync through your Shapr3D account, so cloud projects are visible in both. No license, account or paywall checks are bypassed.
+
+## License
+
+[MIT](LICENSE), for the code in this repository only. It gives no rights to Shapr3D or its files.
