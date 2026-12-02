@@ -1,0 +1,5 @@
+[project]
+name = "shapr3d-native-mcp"
+version = "0.1.0"
+requires-python = ">=3.11"
+dependencies = ["mcp==1.27.2"]

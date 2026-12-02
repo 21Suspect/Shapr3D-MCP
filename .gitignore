@@ -1,0 +1,9 @@
+.venv/
+__pycache__/
+*.pyc
+.DS_Store
+# project exports and per-job state stay local
+records/
+# per-machine launch records
+native-source/launch-*.json
+native-source/url-handler-backup.json

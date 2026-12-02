@@ -1,0 +1,12 @@
+{
+  "shapr3d_version": "26.180.0",
+  "build": "11926",
+  "module_version": 77,
+  "source_sha256": "ef16cb32c5e3a02df49fab4b0964e0be5958b4e23057fb467ebb04b463668148",
+  "interface": "local stdio MCP to an injected Objective-C native bridge",
+  "retest_policy": "Test each new operation once; retest only changed implementation, changed app build, or observed failure.",
+  "server_sha256": "a0e5665caabee7dbcdbd25b4123198a70970c1b21903ede1094218eb2de8e6e9",
+  "capability_ledger": "capabilities.json",
+  "client_sha256": "8996706dd322279e31ae5bdf3bdb2ef24b332e78ff00e2764b5614eaf22a5da8",
+  "project_scope": "user-approved projects"
+}

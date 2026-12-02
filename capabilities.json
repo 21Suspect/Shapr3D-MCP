@@ -1,0 +1,111 @@
+{
+  "app": "Shapr3D Native Lab 26.180.0 (11926)",
+  "module": 77,
+  "project": "Any project the user approves with native_approve_project",
+  "interface": "local stdio MCP \u2192 injected Objective-C bridge \u2192 native Shapr3D functions",
+  "full_application_coverage": false,
+  "verified": [
+    "2D line/circle/arc DXF profiles at XY/Z elevations",
+    "native profile/face/edge picking and asynchronous selection",
+    "one-sided extrusion with explicit new-body result",
+    "body IDs, names, individual solid bounds and selection",
+    "single and multiple body selection",
+    "sketch-plane origins, normals and axes",
+    "Loft from faces/profiles; two-profile spinner through MCP",
+    "Fillet by exact native edge",
+    "native body Union with resulting body count",
+    "Length, Angle and Number variables",
+    "numeric history expressions and six linked rotor dimensions",
+    "history choice editing: extrusion new body and union",
+    "Move/Rotate with native gizmo frame: world Y rotation and X/Z translation",
+    "cancel a bridge-started tool and restore default selection",
+    "undo, redo, fit view, clear selection",
+    "Event-driven native request and response transport",
+    "Batched MCP operations with previous-result references and stop on first error",
+    "Face picking along an arbitrary supplied direction, filtered by body ID",
+    "Native Offset Face, normalized to Offset distance through history",
+    "Native Measure selection: surface area and volume",
+    "Per-project approval dialog and refusal without it",
+    "Restore points (undo based)",
+    "Window screenshot",
+    "One-call scene summary",
+    "Faces/edges by description and saved references (ray sampling)",
+    "Fillet and Chamfer on several edges",
+    "Shell with persistence",
+    "Extrude cut",
+    "Standalone Subtract and Intersect",
+    "Modeling script language",
+    "Mirror across a face",
+    "Uniform Scale",
+    "Linear pattern in X/Y/Z",
+    "Revolve about a world axis",
+    "Sweep along one edge",
+    "Align face to face",
+    "Sketch constraints: coincident, parallel, perpendicular, equal",
+    "Exact body sizes from face boxes",
+    "Import STEP, IGES, Parasolid, STL",
+    "Export STEP, Parasolid, IGES, STL, 3MF, OBJ, GLB, USDZ, SHAPR, sketch DXF/DWG, SVG",
+    "History filters cleared before reading",
+    "Cylinders in build_parts (any axis, rotated frame) and round holes by subtraction",
+    "Shortened edit answers and native_history",
+    "Checked variable changes on a parametric block"
+  ],
+  "verified_examples": {
+    "transform": {
+      "rotation": "All 12 engine bodies +90 degrees about world Y",
+      "translation": "All 12 engine bodies -63 mm on world Z; rear collar +52 mm world X and -115 mm world Z"
+    },
+    "selection_lifetime": {
+      "fix": "Retain native MTSelectionInterface owners across imports, maximum 256 per lab process"
+    },
+    "variables": {
+      "linked": "rotor_thickness drives six rotor extrusions",
+      "unlinked": [
+        "blade_count",
+        "nozzle_taper",
+        "nozzle_length"
+      ]
+    },
+    "face_offset": {
+      "case": "Fixture +2 mm on +X, explicit Offset history mode; outer X moved from -53 to -51 mm"
+    },
+    "batch": {
+      "case": "Read status; intentionally invalid action; subsequent step was not executed"
+    }
+  },
+  "experimental": [
+    "Private interface compatibility beyond this pinned build",
+    "General history choice parameters beyond the tested extrusion result modes",
+    "Transforms where no native gizmo axis is parallel to the requested world axis are refused",
+    "Stable face/edge identity across topology edits is not provided",
+    "Native point picking now rejects hits farther than the requested radius; the boundary fix awaits its live acceptance test",
+    "Fast tool switching includes a 50 ms settling interval because native command dispatch lacks a completion callback",
+    "Unexercised options and geometry combinations",
+    "Ray sampling can miss small or enclosed features"
+  ],
+  "not_yet_supported": [
+    "Circular pattern",
+    "Sketch pen drawing and dimension constraints",
+    "Arbitrary construction planes",
+    "Non-uniform scale",
+    "Projection",
+    "Wrap/Emboss",
+    "Fill beta (newer build)",
+    "OBJ and 3MF import",
+    "PDF, image and drawing export",
+    "Variables driving sketch dimensions"
+  ],
+  "test_policy": "Run an initial test for each implemented operation. Reuse proven operations; retest only changed code, changed Shapr3D build, or observed failure. Normal command completion/error handling remains enabled.",
+  "input_note": "DXF seeds editable 2D curves only; Shapr3D creates solids and history. No viewport input simulation or external STEP solid generation.",
+  "performance": {
+    "method": "Same running application and 13-body project; direct bridge reads and complete Python MCP tool implementations, excluding language-model reasoning and server startup",
+    "median_bridge_read_ms_before": 208.46,
+    "median_bridge_read_ms_after": 0.93,
+    "median_items_tool_ms_before": 1502.97,
+    "median_items_tool_ms_after": 25.68,
+    "actual_stdio_extrusion_ms": 531.1,
+    "actual_stdio_offset_ms": 417.4,
+    "notes": "Timing samples on this Mac, not a guarantee for complex geometry. Later readiness guards add small overhead."
+  },
+  "live_test_state": "2026-11-30: module 67 verified after an app restart on an approved project"
+}
