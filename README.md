@@ -1,5 +1,9 @@
 # Shapr3D Native MCP
 
+![A castle building itself in Shapr3D, one MCP call per step](docs/demo.gif)
+
+*Built entirely through the MCP with `native_build_parts`, one call per step. Playback is faster than real time.*
+
 A local MCP server (for Claude Code, Codex and other MCP clients) that sends commands to a native bridge inside **Shapr3D Native Lab**, a separate copy of your own Shapr3D. The bridge calls Shapr3D's internal functions on its main thread. Modeling does not simulate mouse or keyboard input. DXF supplies sketch curves; Shapr3D creates the solids and the history timeline.
 
 **Unofficial.** Not made or endorsed by Shapr3D. It modifies a local copy of the app and uses internal functions; check that Shapr3D's terms allow this for you, and use it at your own risk. **This is not full Shapr3D coverage.** No Shapr3D files are part of this repository.
