@@ -516,5 +516,79 @@ class ResponseTests(unittest.TestCase):
         self.assertIn('.upper()', str(caught.exception))
 
 
+class SheetTests(unittest.TestCase):
+    """Plans, elevations, hatching and the multi-page PDF, checked on the two-box test mesh."""
+    SQUARE = [[(0, 0), (10, 0), (10, 10), (0, 10)]]
+
+    def mesh(self):
+        import native_section as s
+        return s.parse_obj(SectionTests.CUBE)
+
+    def test_hatch_strokes_stay_inside_the_region(self):
+        import native_sheets as sh
+        for pattern in ('timber', 'concrete', 'brick', 'weave', 'water', 'gravel', 'insulation', 'diag', 'cross'):
+            strokes = sh.hatch_segments(pattern, self.SQUARE)
+            self.assertTrue(strokes, pattern)
+            for p, q, *_ in strokes:
+                for x, y in (p, q):
+                    self.assertTrue(-.25 <= x <= 10.25 and -.25 <= y <= 10.25, (pattern, p, q))
+
+    def test_hatch_skips_holes(self):
+        import native_sheets as sh
+        loops = self.SQUARE + [[(3, 3), (7, 3), (7, 7), (3, 7)]]
+        for p, q, *_ in sh.hatch_segments('diag', loops):
+            mid = ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            self.assertFalse(3.01 < mid[0] < 6.99 and 3.01 < mid[1] < 6.99, (p, q))
+
+    def test_materials_are_guessed_from_german_and_english_names(self):
+        import native_sheets as sh
+        self.assertEqual(sh.style_of('Beton_Sockel', None, 'line')['hatch'], 'concrete')
+        self.assertEqual(sh.style_of('Land_Ufer', None, 'line')['hatch'], 'weave')
+        self.assertEqual(sh.style_of('Wasser', None, 'line')['hatch'], 'water')
+        self.assertEqual(sh.style_of('Sparren_60x120', None, 'line')['hatch'], 'timber')
+        self.assertEqual(sh.style_of('Beton_Sockel', None, 'poche')['hatch'], 'solid')
+        rule = [{'name': 'Beton', 'hatch': 'gravel'}]
+        self.assertEqual(sh.style_of('Beton_Sockel', rule, 'line')['hatch'], 'gravel')
+
+    def test_plan_looks_down_and_elevation_needs_no_cut(self):
+        import native_section as s
+        verts, faces = self.mesh()
+        plan = s.build_section(verts, faces, {'view': 'plan', 'at': 500, 'rotate_z': 0})
+        self.assertEqual(plan['view'], 'plan')
+        self.assertAlmostEqual(s.black_area(plan), 1500 * 1000, delta=10)
+        elevation = s.build_section(verts, faces, {'view': 'elevation', 'along': 'u', 'rotate_z': 0, 'look': 1})
+        self.assertEqual(elevation['bodies'], 0)
+        self.assertTrue(elevation['lines'])
+
+    def test_plan_above_parts_are_dashed(self):
+        import native_section as s
+        verts, faces = self.mesh()
+        plan = s.build_section(verts, faces, {'view': 'plan', 'at': 5000, 'rotate_z': 0, 'above': ['Wall']})
+        self.assertEqual(plan['bodies'], 0)
+
+    def test_sheets_write_a_multi_page_pdf_and_svgs(self):
+        import tempfile
+        from pathlib import Path
+        import native_mcp
+        with tempfile.TemporaryDirectory() as folder:
+            mesh = Path(folder) / 'm.obj'
+            mesh.write_text(SectionTests.CUBE)
+            pdf = Path(folder) / 'out.pdf'
+            sheets = [{'view': 'plan', 'at': 500, 'title': 'Plan', 'rotate_z': 0},
+                      {'view': 'section', 'at': 500, 'along': 'u', 'rotate_z': 0, 'title': 'Section'},
+                      {'view': 'elevation', 'along': 'u', 'rotate_z': 0, 'title': 'Elevation'}]
+            result = native_mcp.native_drawing_sheets(
+                str(pdf), sheets, project={'title': 'T', 'authors': ['A']}, mesh_path=str(mesh), svg_folder=folder)
+            data = pdf.read_bytes()
+            self.assertTrue(data.startswith(b'%PDF'))
+            self.assertEqual(data.count(b'/Type/Page/'), 3)
+            self.assertEqual(len(result['sheets']), 3)
+            self.assertEqual(len(list(Path(folder).glob('out_*.svg'))), 3)
+            with self.assertRaises(ValueError):
+                native_mcp.native_drawing_sheets(str(pdf), sheets, mesh_path=str(mesh))
+            with self.assertRaises(ValueError):
+                native_mcp.native_drawing_sheets(str(Path(folder) / 'x.png'), sheets, mesh_path=str(mesh))
+
+
 if __name__ == '__main__':
     unittest.main()

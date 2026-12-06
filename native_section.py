@@ -54,6 +54,41 @@ class Frame:
         return x, p[2], w
 
 
+class PlanFrame:
+    """A horizontal cut seen from above: paper x is the grid axis u, paper y the grid axis v (up)."""
+
+    def __init__(self, rotate_z, at):
+        t = math.radians(rotate_z)
+        self.u = (math.cos(t), math.sin(t))
+        self.v = (-math.sin(t), math.cos(t))
+        self.at, self.xs, self.look = at, 1, 1
+
+    def project(self, p):
+        """(paper x, paper y, depth). Depth is 0 on the cut plane and grows downwards."""
+        return (p[0] * self.u[0] + p[1] * self.u[1], p[0] * self.v[0] + p[1] * self.v[1], self.at - p[2])
+
+
+def make_frame(spec, bodies=()):
+    """The frame of a view: 'section' (vertical cut), 'plan' (horizontal cut) or 'elevation' (no cut)."""
+    view = spec.get('view', 'section')
+    rotate_z = spec.get('rotate_z', 0 if view == 'plan' else 45)
+    if view == 'plan':
+        if 'at' not in spec:
+            raise ValueError('A plan needs at, the height of the cut in mm')
+        return PlanFrame(rotate_z, spec['at'])
+    along, look = spec.get('along', 'u'), spec.get('look', 1)
+    if view == 'elevation':
+        probe = Frame(rotate_z, along, 0, look)
+        depths = [probe.project(p)[2] for b in bodies for p in b.points]
+        if not depths:
+            raise ValueError('No bodies selected')
+        # The plane lies just in front of the nearest point, so nothing is cut.
+        return Frame(rotate_z, along, spec['at'] if 'at' in spec else (min(depths) - 1) * look, look)
+    if 'at' not in spec:
+        raise ValueError('A section needs at, the position of the cut in mm')
+    return Frame(rotate_z, along, spec['at'], look)
+
+
 def _normal(a, b, c):
     u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
     v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
@@ -243,11 +278,12 @@ def clip_polygon(poly, near):
 
 def build_section(verts, faces, spec):
     """Everything needed to draw: black loops, visible lines, context lines, extents."""
-    frame = Frame(spec.get('rotate_z', 45), spec.get('along', 'u'), spec['at'], spec.get('look', 1))
-    context = spec.get('context', 'line')
+    view = spec.get('view', 'section')
+    context = spec.get('context', 'line' if view == 'section' else 'none')
     window = spec.get('window')
     depth_limit = spec.get('depth')
     bodies = [b for b in bodies_from(verts, faces) if keep_body(b.name, spec.get('include'), spec.get('exclude'), context)]
+    frame = make_frame(spec, bodies)
     cut, ground = {}, []
     for body in bodies:
         loops = cut_loops(body, frame)
@@ -259,6 +295,9 @@ def build_section(verts, faces, spec):
             cut[body.name] = loops
     allx = [p[0] for loops in cut.values() for lp in loops for p in lp]
     allz = [p[1] for loops in cut.values() for lp in loops for p in lp]
+    if view == 'elevation' or (view == 'plan' and not allx):
+        shown = [frame.project(p) for b in bodies if not b.name.split('_(')[0].startswith(CONTEXT) for p in b.points]
+        allx, allz = [q[0] for q in shown], [q[1] for q in shown]
     if not allx:
         raise ValueError('The cut plane does not meet any selected body')
     if window:
@@ -286,12 +325,22 @@ def build_section(verts, faces, spec):
             poly = clip_polygon(poly, 0)
             for k in range(1, len(poly) - 1):
                 depth.triangle(poly[0], poly[k], poly[k + 1])
-    lines = []
+    lines, above = [], []
     step = res
+    show_above = spec.get('above') or []
     for body in solids:
         pts = projected[body.name]
         for a, b in body.feature_edges():
             p, q = pts[a], pts[b]
+            if show_above and min(p[2], q[2]) < 0 and any(body.name.startswith(k) for k in show_above):
+                # Parts above a plan's cut plane are drawn dashed, without hidden-line removal.
+                if max(p[2], q[2]) > 0:
+                    t = (0 - p[2]) / (q[2] - p[2])
+                    m = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t, 0.0)
+                    p, q = (p, m) if p[2] < 0 else (m, q)
+                if not (max(p[0], q[0]) < x0 or min(p[0], q[0]) > x1 or max(p[1], q[1]) < z0 or min(p[1], q[1]) > z1):
+                    above.append(((p[0], p[1]), (q[0], q[1]), body.name))
+                continue
             if max(p[2], q[2]) <= 0 or min(p[2], q[2]) > far:
                 continue
             if p[2] < 0 or q[2] < 0:                      # cut off at the plane
@@ -311,18 +360,20 @@ def build_section(verts, faces, spec):
             for i in range(1, n):                                  # a single hidden sample inside a visible run is noise
                 if not flags[i] and flags[i - 1] and flags[i + 1]:
                     flags[i] = True
-            run = None
+            run, run_depth = None, None
             for i, seen in enumerate(flags):
                 t = i / n
                 x, z = p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t
                 if seen:
                     run = [(x, z), (x, z)] if run is None else [run[0], (x, z)]
+                    d = p[2] + (q[2] - p[2]) * t
+                    run_depth = d if run_depth is None else min(run_depth, d)
                 elif run is not None:
-                    lines.append((run[0], run[1], body.name)); run = None
+                    lines.append((run[0], run[1], body.name, max(run_depth, 0))); run = None; run_depth = None
             if run is not None:
-                lines.append((run[0], run[1], body.name))
+                lines.append((run[0], run[1], body.name, max(run_depth, 0)))
     return {'cut': cut, 'ground': ground, 'lines': [l for l in lines if math.dist(l[0], l[1]) > res * .4],
-            'window': (x0, x1, z0, z1), 'frame': frame, 'bodies': len(cut)}
+            'above': above, 'window': (x0, x1, z0, z1), 'frame': frame, 'bodies': len(cut), 'view': view}
 
 
 def _clip_line(p, q, x0, x1, z0, z1):
@@ -397,7 +448,7 @@ def render(result, spec, fmt):
         return value
 
     by_width = {}                                              # paper mm -> clipped edge lines
-    for p, q, name in result['lines']:
+    for p, q, name, *_ in result['lines']:
         c = _clip_line(p, q, x0, x1, z0, z1)
         if c:
             by_width.setdefault(round(weight(name, 'edge', line_w), 3), []).append(c)

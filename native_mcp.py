@@ -17,6 +17,7 @@ import native_files
 import native_build
 import native_responses
 import native_section
+import native_sheets
 import native_variables as native_variable_tools
 from native_client import LAB_ROOT, request
 
@@ -766,6 +767,7 @@ native_files.register(sys.modules[__name__])
 native_variable_tools.register(sys.modules[__name__])
 native_build.register(sys.modules[__name__])
 native_section.register(sys.modules[__name__])
+native_sheets.register(sys.modules[__name__])
 
 
 if __name__=='__main__':

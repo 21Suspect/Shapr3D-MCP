@@ -35,7 +35,7 @@ claude mcp add shapr3d_native --scope user -- "$PWD/.venv/bin/python" "$PWD/nati
 ## Start
 
 1. Start Native Lab: `.venv/bin/python native-source/launch_lab.py`
-2. Sign in if asked. The sign-in link normally opens the regular app, so run `.venv/bin/python native-source/url_handler.py set-lab`, sign in, then `.venv/bin/python native-source/url_handler.py restore`.
+2. Sign in if asked. The sign-in link normally opens the regular app, so run `.venv/bin/python native-source/url_handler.py set-lab`, sign in, then `.venv/bin/python native-source/url_handler.py restore`. Skip `restore` to keep Native Lab as the permanent handler of `shapr3d://` links; the regular app then no longer receives its own sign-in links until you run `restore`.
 3. Open a project in Modeling.
 4. Call `native_approve_project`. **You** click Allow in the macOS dialog.
 
@@ -125,7 +125,25 @@ Not covered yet: sketch folders cannot be deleted or hidden, and Duplicate (comm
 - `line_width` (edges behind, default 0.13 mm on paper), `cut_line` (outline around every cut surface, default 0) and `weights` [{"name": prefix, "cut": mm, "edge": mm}] set line thicknesses per object type; the first matching rule wins. A cut outline makes small, dense members such as lockers or purlins read heavier.
 - `include` / `exclude` choose bodies by name prefix, `window` [x0, x1, z0, z1] crops, `levels` adds labelled level lines, `scale` defaults to 100.
 - Only visible bodies are drawn (the mesh export skips hidden ones). Hidden-line removal uses a depth map: an edge counts as hidden only where most pixels around it show something clearly nearer, and one hidden sample inside a visible run is ignored. Very thin faces seen at a grazing angle can still lose short edge pieces.
-- Not covered: hatching of materials, dimensions and section marks in plans.
+- Not covered: dimensions, keynotes, section marks in plans and entourage (people, trees); see the next section for hatching.
+
+### Drawing sheets (plans, sections, elevations)
+
+`native_drawing_sheets` turns the visible model into a multi-page architectural PDF (A4 to A1, landscape) in one call: one page per sheet, each with a view, material hatching, depth-weighted line work, scale bar, north arrow and title block. One mesh export serves all sheets. `svg_folder` additionally writes one SVG per sheet for finishing in Illustrator or InDesign.
+
+1. **Name the bodies after their material.** Hatching is guessed from the name prefix (German or English): `Beton`/`concrete`, `Holz`/`Sparren`/`Pfosten`/`timber`, `Ziegel`/`brick`, `Stahl`/`steel`, `Glas`/`glass`, `Dämmung`/`insulation`, `Kies`/`gravel`, `Land`/`Erde`/`ground` (basket weave) and `Wasser`/`water`. Anything else gets a diagonal hatch. `materials` overrides the guess per name prefix.
+2. **Describe the sheets.** `view` is `plan` (horizontal cut at `at`, seen from above, `above` lists parts to show dashed), `section` (vertical cut at `at` along `u` or `v`) or `elevation` (no cut; `ground` draws the heavy ground line). `scale` defaults to the largest standard scale that fits; `include`, `exclude` and `window` choose what is drawn.
+3. **Pick a look.** `style` is `line` (default: outlined cuts with hatching, as in competition drawings) or `poche` (cuts filled black).
+
+```json
+{"path": "/abs/path/sheets.pdf", "paper": "A3", "svg_folder": "/abs/path/svg",
+ "project": {"title": "Pavilion", "subtitle": "Competition", "authors": ["A. Author"], "institution": ["School", "Faculty"]},
+ "sheets": [{"view": "plan", "at": 1200, "title": "Ground floor"},
+            {"view": "section", "at": 5000, "along": "u", "title": "Section A-A"},
+            {"view": "elevation", "along": "v", "ground": 0, "title": "South elevation"}]}
+```
+
+A test building with four sheets (plan, two sections, elevation) rendered in about 2 s. Still missing compared with hand-finished competition sheets: dimension lines, keynotes, section marks in plans, people, trees and bikes, a light typeface and a logo. The SVGs are meant as the base for those.
 
 ## Import and export
 
