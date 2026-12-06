@@ -235,7 +235,7 @@ class BuildPlanTests(unittest.TestCase):
         pair = b.expand([roof, {**roof, 'profile': [[p[0], 0, p[2] + 260] for p in roof['profile']]}])
         self.assertFalse(b.touching(pair[0], pair[1]))
 
-    def test_cylinder_extent_circle_and_pick_point(self):
+    def test_cylinder_extent_circle_and_pick_points(self):
         import math, native_build as b, tempfile, pathlib
         flat = b.expand([{'name': 'peg', 'cylinder': {'center': [10, 20, 30], 'radius': 100, 'height': 50, 'axis': [1, 0, 0]},
                           'repeat': {'count': 2, 'step': [0, 500, 0]}}], {'rotate_z': 90})
@@ -243,7 +243,7 @@ class BuildPlanTests(unittest.TestCase):
         for got, want in zip(low + high, [-120, 10, -70, 80, 60, 130]):
             self.assertAlmostEqual(got, want)
         self.assertEqual(len(flat), 2)
-        point = b.pick_point(flat[0], [0, 1, 0])
+        point = b.pick_points(flat[0], [0, 1, 0])[0]
         offset = math.dist(point, flat[0]['center'])
         self.assertTrue(20 < offset < 80)
         self.assertAlmostEqual(point[1], flat[0]['center'][1])        # stays in the circle's plane
@@ -263,6 +263,23 @@ class BuildPlanTests(unittest.TestCase):
             for got, want in zip(world, [7, -8, 9]):
                 self.assertAlmostEqual(got, want, places=5)
 
+    def test_click_rays_stay_off_the_origin_axes(self):
+        import native_build as b
+        # a merlon centred on y=0 and a wall centred on x=0: their middles are in line with the Z axis
+        merlon, wall = b.expand([{'name': 'm', 'box': [-74, -3, 34, -71, 3, 41]},
+                                 {'name': 'w', 'box': [-56, 51, 0, 56, 59, 34]}])
+        for prism, normal in ((merlon, [1, 0, 0]), (wall, [0, 1, 0])):
+            middle = b.interior_point(prism['points'], normal)
+            self.assertLess(b.axis_clearance(middle, normal), b.AXIS_CLEAR_MM)
+            found = b.pick_points(prism, normal)
+            self.assertGreaterEqual(b.axis_clearance(found[0], normal), b.AXIS_CLEAR_MM)
+            self.assertTrue(all(b.inside(q, prism['points'], normal) for q in found))
+        # a pin on the Z axis, too small to get clear: still offers its points, the farthest first
+        pin = b.expand([{'name': 'p', 'cylinder': {'center': [0, 0, 5], 'radius': .5, 'height': 5}}])[0]
+        distances = [b.axis_clearance(q, [0, 0, 1]) for q in b.pick_points(pin, [0, 0, 1])]
+        self.assertEqual(distances, sorted(distances, reverse=True))
+        self.assertAlmostEqual(b.axis_clearance([0, 5, 7], [1, 0, 0]), 5)
+
     def test_cylinders_that_touch_are_built_apart(self):
         import native_build as b
         peg = lambda x: {'name': 'p', 'cylinder': {'center': [x, 0, 0], 'radius': 50, 'height': 100}}
@@ -281,6 +298,42 @@ class BuildPlanTests(unittest.TestCase):
                     [{'name': 'x', 'profile': [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 5]], 'thickness': 5}]):
             with self.assertRaises(ValueError):
                 b.expand(bad)
+
+
+class RestoreTests(unittest.TestCase):
+    def restore(self, stuck, reachable=True):
+        """Run native_restore against a pretend app whose history is a number of steps."""
+        import contextlib
+        from unittest import mock
+        import native_extras as x
+        app = {'steps': 3, 'stuck': stuck, 'unblocked': 0}
+
+        def step(command_id, before):
+            if command_id == 119:
+                raise RuntimeError('Native command is currently unavailable')
+            if not app['stuck'] and reachable:
+                app['steps'] -= 1
+            return app['steps']
+
+        def unblock(current):
+            app['unblocked'] += 1
+            app['stuck'] = False
+
+        core = mock.Mock(connection=lambda *a: contextlib.nullcontext())
+        with mock.patch.multiple(x, core=core, _step=step, _unblock_undo=unblock, digest=lambda v: v,
+                                 _active=lambda: {'project_id': 'p'}, _current_signature=lambda: app['steps'],
+                                 _load_json=lambda path: {'p': [{'name': 'r', 'signature': 0}]}):
+            return x.native_restore('r'), app
+
+    def test_stuck_undo_is_unblocked(self):
+        result, app = self.restore(stuck=True)
+        self.assertEqual((result['undo_steps'], app['steps'], app['unblocked']), (3, 0, 1))
+        result, app = self.restore(stuck=False)
+        self.assertEqual((result['undo_steps'], app['unblocked']), (3, 0))
+
+    def test_unreachable_point_reports_the_reason_not_the_redo_error(self):
+        with self.assertRaisesRegex(RuntimeError, 'Undo no longer leads to this restore point'):
+            self.restore(stuck=False, reachable=False)
 
 
 class SectionTests(unittest.TestCase):

@@ -17,6 +17,7 @@ MAX_PARTS = 3000
 MAX_PICKS = 120          # regions per Extrude (100 verified)
 TOUCH_MM = .5
 SIDES = 12               # outline used only to test whether a cylinder touches something
+AXIS_CLEAR_MM = .2       # a click ray this close to an origin axis may hit the axis instead
 
 
 # ---------------------------------------------------------------- geometry (pure)
@@ -216,13 +217,38 @@ def misfit(box, prism, slack=2.5):
     return sum(abs(box[e][k] - exact[e][k]) for e in (0, 1) for k in range(3))
 
 
-def pick_point(prism, normal):
-    """Where to click the sketch region of a part."""
-    if 'radius' not in prism:
-        return interior_point(prism['points'], normal)
-    # Off centre: picking the exact centre of a circle was refused.
-    x, y = circle_axes(_unit(prism['vector']))
-    return _add(prism['center'], _add(_mul(x, .41 * prism['radius']), _mul(y, .23 * prism['radius'])))
+def axis_clearance(point, normal):
+    """Distance between the click ray (through point, along normal) and the nearest origin axis."""
+    ray = _unit(normal)
+    distances = []
+    for axis in ([1, 0, 0], [0, 1, 0], [0, 0, 1]):
+        across = _cross(ray, axis)
+        size = math.sqrt(_dot(across, across))
+        if size > 1e-6:
+            distances.append(abs(_dot(point, across)) / size)
+        else:
+            distances.append(math.sqrt(max(0.0, _dot(point, point) - _dot(point, axis) ** 2)))
+    return min(distances)
+
+
+def pick_points(prism, normal):
+    """Places to click the sketch region of a part, best first.
+
+    The click is an endless ray. Where it also crosses an origin axis, Shapr3D reports only the
+    axis, so places that stay clear of the axes come first and the others are fallbacks."""
+    if 'radius' in prism:
+        # Off centre: picking the exact centre of a circle was refused.
+        x, y = circle_axes(_unit(prism['vector']))
+        found = [_add(prism['center'], _add(_mul(x, a * prism['radius']), _mul(y, b * prism['radius'])))
+                 for a, b in ((.41, .23), (-.41, -.23), (-.23, .41), (.23, -.41), (.61, .35), (-.61, -.35))]
+    else:
+        points = prism['points']
+        first = interior_point(points, normal)
+        found = [first] + [q for share in (.5, .75) for v in points
+                           if inside(q := _add(first, _mul(_sub(v, first), share)), points, normal)]
+    clear = [q for q in found if axis_clearance(q, normal) >= AXIS_CLEAR_MM]
+    close = sorted((q for q in found if q not in clear), key=lambda q: -axis_clearance(q, normal))
+    return (clear + close)[:8]
 
 
 def _axes(prism):
@@ -280,25 +306,26 @@ def batches(prisms):
             for i in range(0, len(members), MAX_PICKS)]
 
 
-def interior_point(points, normal):
-    """A point well inside the polygon, also when it is concave."""
+def inside(q, points, normal):
+    """Whether a point of the polygon's plane lies within it."""
     drop = max(range(3), key=lambda k: abs(normal[k]))
     i, j = [k for k in range(3) if k != drop]
+    hit = False
+    for a, b in zip(points, points[1:] + points[:1]):
+        if (a[j] > q[j]) != (b[j] > q[j]) and q[i] < a[i] + (q[j] - a[j]) / (b[j] - a[j]) * (b[i] - a[i]):
+            hit = not hit
+    return hit
 
-    def inside(q):
-        hit = False
-        for a, b in zip(points, points[1:] + points[:1]):
-            if (a[j] > q[j]) != (b[j] > q[j]) and q[i] < a[i] + (q[j] - a[j]) / (b[j] - a[j]) * (b[i] - a[i]):
-                hit = not hit
-        return hit
 
+def interior_point(points, normal):
+    """A point well inside the polygon, also when it is concave."""
     centre = [sum(p[k] for p in points) / len(points) for k in range(3)]
-    if inside(centre):
+    if inside(centre, points, normal):
         return centre
     n = len(points)
     for k in range(n):
         q = [(points[k - 1][m] + points[k][m] + points[(k + 1) % n][m]) / 3 for m in range(3)]
-        if inside(q):
+        if inside(q, points, normal):
             return q
     raise ValueError('Could not find a point inside a profile')
 
@@ -340,24 +367,26 @@ def _mm_box(row):
     return [v * 1000 for v in box['minimum']], [v * 1000 for v in box['maximum']]
 
 
-def _pick_add(point, normal, first):
-    core.call('module_pick', x_mm=point[0], y_mm=point[1], z_mm=point[2], radius_mm=.02,
-              profiles_only=True, entity_type=3, direction=normal)
-    state = core.wait_for(lambda s: not s.get('last_pick', {}).get('pending', True))
-    if not state['last_pick'].get('selectable_candidate'):
-        found = state['last_pick']
-        raise RuntimeError(f'No unique sketch region at {[round(v, 2) for v in point]} (normal {normal}): '
-                           f'{len(found.get("parts", []))} regions, hits ' + str([(h.get('entity_type'), h.get('matches_filter'), round(h.get('hit_distance_mm', 0), 4)) for h in found.get('raw_results', [])][:6]))
+def _pick_add(points, normal, first):
+    for point in points:
+        core.call('module_pick', x_mm=point[0], y_mm=point[1], z_mm=point[2], radius_mm=.02,
+                  profiles_only=True, entity_type=3, direction=normal)
+        found = core.wait_for(lambda s: not s.get('last_pick', {}).get('pending', True))['last_pick']
+        if found.get('selectable_candidate'):
+            break
+    else:
+        raise RuntimeError(f'No unique sketch region at {[round(v, 2) for v in points[0]]} (normal {normal}), '
+                           f'tried {len(points)} places: {len(found.get("parts", []))} regions, hits ' + str([(h.get('entity_type'), h.get('matches_filter'), round(h.get('hit_distance_mm', 0), 4)) for h in found.get('raw_results', [])][:6]))
     # Selection mode 4 adds to the selection.
     core.call('module_select', **({} if first else {'modes': 4}))
 
 
 def _extrude(picks, distance):
-    """One Extrude over many (point, normal) regions, kept as separate new bodies."""
+    """One Extrude over many (candidate points, normal) regions, kept as separate new bodies."""
     core.call('module_command', command_id=43)
     before = len(core.call('module_inspect', timeout=120)['history'])
-    for n, (point, normal) in enumerate(picks):
-        _pick_add(point, normal, n == 0)
+    for n, (points, normal) in enumerate(picks):
+        _pick_add(points, normal, n == 0)
     core.call('module_command', command_id=220)
     try:
         core.enter_distance(distance)
@@ -488,7 +517,7 @@ def native_build_parts(parts: list, folder: str | None = None, frame: dict | Non
                     prism = placed[i]
                     normal = sketches[layer_of[i]]['plane_normal']
                     sign = 1 if _dot(normal, prism['vector']) > 0 else -1
-                    picks[sign].append((pick_point(prism, normal), normal))
+                    picks[sign].append((pick_points(prism, normal), normal))
                 for sign, chosen in picks.items():
                     before = set(_bodies())
                     _extrude(chosen, sign * length)

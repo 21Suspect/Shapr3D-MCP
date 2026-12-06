@@ -6,7 +6,9 @@ import hashlib
 import json
 import os
 import plistlib
+import shutil
 import subprocess
+import tempfile
 import time
 import uuid
 
@@ -275,6 +277,27 @@ def _step(command_id, before):
         time.sleep(.05)
 
 
+def _unblock_undo(current):
+    """Make undo work again.
+
+    After a selection of several sketch regions is abandoned, Shapr3D reports every undo as done
+    but changes nothing until a new history step exists. Add a throwaway sketch and take it back."""
+    import native_build  # not at the top: native_build uses this module through core
+    folder = Path(tempfile.mkdtemp(prefix='undo-unblock-'))
+    try:
+        path = folder / 'undo_unblock.dxf'
+        native_build.write_dxf([('undo_unblock', [[0, 0, 0], [10, 0, 0], [0, 10, 0]])], path)
+        _batch.append(True)  # no restore point for the throwaway sketch
+        try:
+            core.native_import_file(str(path))
+        finally:
+            _batch.pop()
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+    if _step(277, _current_signature()) != current:
+        raise RuntimeError('The temporary sketch "undo_unblock" could not be taken back')
+
+
 def native_restore(name: str) -> dict:
     """Undo back to a restore point. This also undoes manual edits made after it. If the point cannot be reached, the undos are redone."""
     project = _active()
@@ -285,12 +308,20 @@ def native_restore(name: str) -> dict:
     with core.connection(True):
         core.call('module_command', command_id=43)
     current, undone, unchanged, failure = _current_signature(), 0, 0, None
+    start, unblocked = current, False
     while current != target:
-        if undone >= 100 or unchanged >= 5:
+        if undone >= 100:
+            failure = 'This restore point is more than 100 undo steps back, which is as far as it goes'
+            break
+        if unchanged >= 5:
             failure = 'Undo no longer leads to this restore point'
             break
         try:
             after = _step(277, current)
+            if after == current == start and not unblocked:
+                unblocked = True
+                _unblock_undo(current)
+                continue
         except RuntimeError as error:
             failure = str(error)
             break
@@ -298,9 +329,15 @@ def native_restore(name: str) -> dict:
         unchanged = unchanged + 1 if after == current else 0
         current = after
     if failure:
+        redone = 0
         for _ in range(undone):
-            current = _step(119, current)
-        raise RuntimeError(f'{failure}. Redid {undone} steps. The undo history may have been reset by reopening the project.')
+            try:
+                current = _step(119, current)
+            except RuntimeError:  # nothing left to redo; keep the reason for the failure
+                break
+            redone += 1
+        raise RuntimeError(f'{failure}. Redid {redone} of {undone} undo calls; check native_scene. '
+                           'The undo history may have been reset by reopening the project.')
     return {'restored': name, 'undo_steps': undone}
 
 
